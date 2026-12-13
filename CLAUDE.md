@@ -58,6 +58,11 @@ A plugin runs from `<vault>/.obsidian/plugins/<plugin-id>/` and needs exactly th
 
 Both skip `.gitignore` and the hook files themselves (they contain pattern words by design). Keep literal secret-shaped strings out of tracked docs or the scanners will flag them.
 
+## Commit / PR rules
+
+- Never add co-author or attribution lines. No `Co-Authored-By: Claude`, no "Generated with Claude Code", no Anthropic attribution anywhere in commit messages or PR descriptions.
+- Write commit messages as the human author's own.
+
 ## Conventions when adding a plugin
 
 - Folder name must equal the `id` in its `manifest.json`.
