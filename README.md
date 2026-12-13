@@ -8,7 +8,7 @@ Collection of [Obsidian](https://obsidian.md) community plugins by Vinicius Andr
 
 | Plugin | Description | Folder |
 | ------ | ----------- | ------ |
-| _none yet_ | — | — |
+| Vaultwarden Notes | Save/load Obsidian notes as encrypted Secure Notes in Vaultwarden | [vaultwarden-notes](vaultwarden-notes/) |
 
 ## Installing a plugin
 

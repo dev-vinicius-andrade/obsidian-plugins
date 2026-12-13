@@ -1,0 +1,20 @@
+{
+	"name": "vaultwarden-notes",
+	"version": "0.1.0",
+	"description": "Save and retrieve Obsidian notes as encrypted Secure Notes in Vaultwarden.",
+	"main": "dist/main.js",
+	"scripts": {
+		"dev": "node esbuild.config.mjs",
+		"build": "tsc -noEmit -skipLibCheck && node esbuild.config.mjs production"
+	},
+	"keywords": [],
+	"author": "Vinicius Andrade",
+	"license": "MIT",
+	"devDependencies": {
+		"@types/node": "^20.11.0",
+		"esbuild": "0.19.11",
+		"obsidian": "latest",
+		"tslib": "2.6.2",
+		"typescript": "5.3.3"
+	}
+}

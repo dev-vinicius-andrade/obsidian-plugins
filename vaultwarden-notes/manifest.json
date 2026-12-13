@@ -1,0 +1,9 @@
+{
+	"id": "vaultwarden-notes",
+	"name": "Vaultwarden Notes",
+	"version": "0.1.0",
+	"minAppVersion": "1.5.0",
+	"description": "Save and retrieve Obsidian notes as encrypted Secure Notes in Vaultwarden.",
+	"author": "Vinicius Andrade",
+	"isDesktopOnly": false
+}

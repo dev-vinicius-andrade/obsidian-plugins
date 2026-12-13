@@ -1,0 +1,236 @@
+import { App, Plugin, PluginSettingTab, Setting, Notice, Modal, TextComponent } from "obsidian";
+
+interface VaultwardenSettings {
+	serverUrl: string;
+	email: string;
+	apiKey: string;
+}
+
+const DEFAULT_SETTINGS: VaultwardenSettings = {
+	serverUrl: "",
+	email: "",
+	apiKey: "",
+};
+
+export default class VaultwardenNotesPlugin extends Plugin {
+	settings: VaultwardenSettings;
+
+	async onload() {
+		await this.loadSettings();
+
+		this.addCommand({
+			id: "save-note-to-vaultwarden",
+			name: "Save note to Vaultwarden",
+			checkCallback: (checking) => {
+				const file = this.app.workspace.getActiveFile();
+				if (!file) return false;
+				if (checking) return true;
+				this.saveNoteToVaultwarden(file);
+			},
+		});
+
+		this.addCommand({
+			id: "load-note-from-vaultwarden",
+			name: "Load note from Vaultwarden",
+			callback: () => this.loadNoteFromVaultwarden(),
+		});
+
+		this.addSettingTab(new VaultwardenSettingTab(this.app, this));
+	}
+
+	async loadSettings() {
+		this.settings = Object.assign({}, DEFAULT_SETTINGS, await this.loadData());
+	}
+
+	async saveSettings() {
+		await this.saveData(this.settings);
+	}
+
+	private async getAccessToken(): Promise<string | null> {
+		if (!this.settings.serverUrl || !this.settings.email || !this.settings.apiKey) {
+			new Notice("Vaultwarden: configure server URL, email, and API key in settings.");
+			return null;
+		}
+
+		try {
+			const resp = await fetch(`${this.settings.serverUrl}/api/accounts/prelogin`, {
+				method: "POST",
+				headers: { "Content-Type": "application/json" },
+				body: JSON.stringify({ email: this.settings.email }),
+			});
+			if (!resp.ok) throw new Error(`prelogin ${resp.status}`);
+
+			const tokenResp = await fetch(`${this.settings.serverUrl}/identity/connect/token`, {
+				method: "POST",
+				headers: { "Content-Type": "application/x-www-form-urlencoded" },
+				body: new URLSearchParams({
+					grant_type: "client_credentials",
+					client_id: this.settings.email,
+					client_secret: this.settings.apiKey,
+					scope: "api",
+				}),
+			});
+			if (!tokenResp.ok) throw new Error(`token ${tokenResp.status}`);
+			const tokenData = await tokenResp.json();
+			return tokenData.access_token as string;
+		} catch (e) {
+			new Notice(`Vaultwarden auth failed: ${(e as Error).message}`);
+			return null;
+		}
+	}
+
+	private async saveNoteToVaultwarden(file: import("obsidian").TFile) {
+		const token = await this.getAccessToken();
+		if (!token) return;
+
+		const content = await this.app.vault.read(file);
+		const name = file.basename;
+
+		try {
+			const resp = await fetch(`${this.settings.serverUrl}/api/ciphers`, {
+				method: "POST",
+				headers: {
+					"Content-Type": "application/json",
+					Authorization: `Bearer ${token}`,
+				},
+				body: JSON.stringify({
+					type: 2, // Secure Note
+					name: name,
+					notes: content,
+					favorite: false,
+				}),
+			});
+			if (!resp.ok) throw new Error(`create cipher ${resp.status}`);
+			new Notice(`Saved "${name}" to Vaultwarden.`);
+		} catch (e) {
+			new Notice(`Vaultwarden save failed: ${(e as Error).message}`);
+		}
+	}
+
+	private async loadNoteFromVaultwarden() {
+		const token = await this.getAccessToken();
+		if (!token) return;
+
+		new VaultwardenPickerModal(this.app, this.settings.serverUrl, token, async (cipher) => {
+			const encryptedContent = cipher.notes ?? "";
+			const fileName = `${cipher.name}.md`;
+
+			const existing = this.app.vault.getAbstractFileByPath(fileName);
+			if (existing && existing instanceof (await import("obsidian")).TFile) {
+				await this.app.vault.modify(existing, encryptedContent);
+				await this.app.workspace.getLeaf().openFile(existing);
+			} else {
+				const file = await this.app.vault.create(fileName, encryptedContent);
+				await this.app.workspace.getLeaf().openFile(file);
+			}
+			new Notice(`Loaded "${cipher.name}" from Vaultwarden (encrypted).`);
+		}).open();
+	}
+}
+
+class VaultwardenPickerModal extends Modal {
+	private serverUrl: string;
+	private token: string;
+	private onSelect: (cipher: { id: string; name: string; notes: string }) => void;
+
+	constructor(
+		app: App,
+		serverUrl: string,
+		token: string,
+		onSelect: (cipher: { id: string; name: string; notes: string }) => void,
+	) {
+		super(app);
+		this.serverUrl = serverUrl;
+		this.token = token;
+		this.onSelect = onSelect;
+	}
+
+	async onOpen() {
+		const { contentEl } = this;
+		contentEl.createEl("h3", { text: "Select a secure note" });
+
+		try {
+			const resp = await fetch(`${this.serverUrl}/api/ciphers?type=2`, {
+				headers: { Authorization: `Bearer ${this.token}` },
+			});
+			if (!resp.ok) throw new Error(`list ciphers ${resp.status}`);
+			const data = await resp.json();
+			const ciphers = (data.data ?? []) as Array<{ id: string; name: string; notes: string }>;
+
+			if (ciphers.length === 0) {
+				contentEl.createEl("p", { text: "No secure notes found." });
+				return;
+			}
+
+			for (const cipher of ciphers) {
+				const btn = contentEl.createEl("button", {
+					text: cipher.name,
+					cls: "vaultwarden-note-btn",
+				});
+				btn.addEventListener("click", () => {
+					this.onSelect(cipher);
+					this.close();
+				});
+			}
+		} catch (e) {
+			contentEl.createEl("p", { text: `Failed to load notes: ${(e as Error).message}` });
+		}
+	}
+
+	onClose() {
+		this.contentEl.empty();
+	}
+}
+
+class VaultwardenSettingTab extends PluginSettingTab {
+	plugin: VaultwardenNotesPlugin;
+
+	constructor(app: App, plugin: VaultwardenNotesPlugin) {
+		super(app, plugin);
+		this.plugin = plugin;
+	}
+
+	display(): void {
+		const { containerEl } = this;
+		containerEl.empty();
+
+		new Setting(containerEl)
+			.setName("Server URL")
+			.setDesc("Your Vaultwarden instance URL (no trailing slash)")
+			.addText((text) =>
+				text
+					.setPlaceholder("https://vault.example.com")
+					.setValue(this.plugin.settings.serverUrl)
+					.onChange(async (value) => {
+						this.plugin.settings.serverUrl = value.replace(/\/+$/, "");
+						await this.plugin.saveSettings();
+					}),
+			);
+
+		new Setting(containerEl)
+			.setName("Email")
+			.setDesc("Account email for authentication")
+			.addText((text) =>
+				text
+					.setPlaceholder("you@example.com")
+					.setValue(this.plugin.settings.email)
+					.onChange(async (value) => {
+						this.plugin.settings.email = value;
+						await this.plugin.saveSettings();
+					}),
+			);
+
+		new Setting(containerEl)
+			.setName("API Key")
+			.setDesc("Personal API key from Vaultwarden account settings")
+			.addText((text) =>
+				text
+					.setPlaceholder("xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx")
+					.setValue(this.plugin.settings.apiKey)
+					.onChange(async (value) => {
+						this.plugin.settings.apiKey = value;
+						await this.plugin.saveSettings();
+					}),
+			);
+	}
+}

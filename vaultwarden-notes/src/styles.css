@@ -1,0 +1,8 @@
+.vaultwarden-note-btn {
+	display: block;
+	width: 100%;
+	margin-bottom: 6px;
+	text-align: left;
+	padding: 8px 12px;
+	cursor: pointer;
+}
