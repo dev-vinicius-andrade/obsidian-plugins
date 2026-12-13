@@ -1,0 +1,62 @@
+#!/usr/bin/env bash
+#
+# Secret-scan pre-commit hook for the obsidian-plugins monorepo.
+# Scans the STAGED content only and blocks the commit if a likely secret appears.
+#
+# Enable (once per clone):   git config core.hooksPath .githooks
+# Bypass a false positive:   git commit --no-verify
+#
+set -euo pipefail
+
+# Patterns of likely secrets. Extend as needed.
+patterns=(
+  '-----BEGIN (RSA|OPENSSH|EC|DSA|PGP|ENCRYPTED) PRIVATE KEY-----'
+  'AKIA[0-9A-Z]{16}'                                  # AWS access key id
+  'aws_secret_access_key[[:space:]]*[=:]'             # AWS secret
+  'ghp_[A-Za-z0-9]{36}'                               # GitHub personal token
+  'gho_[A-Za-z0-9]{36}'                               # GitHub OAuth token
+  'github_pat_[A-Za-z0-9_]{22,}'                      # GitHub fine-grained PAT
+  'glpat-[A-Za-z0-9_-]{20,}'                          # GitLab token
+  'xox[baprs]-[A-Za-z0-9-]{10,}'                       # Slack token
+  'sk-[A-Za-z0-9]{20,}'                               # OpenAI-style key
+  'sk-ant-[A-Za-z0-9_-]{20,}'                          # Anthropic key
+  'AIza[0-9A-Za-z_-]{35}'                             # Google API key
+  'eyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}'  # JWT
+  '(api[_-]?key|secret|passwd|password|private[_-]?key|access[_-]?token|auth[_-]?token)[[:space:]]*[=:][[:space:]]*["'\''][^"'\'' ]{8,}'  # key: "value"
+)
+
+# Only scan text files that are staged as added/modified/copied.
+files=$(git diff --cached --name-only --diff-filter=ACM)
+[ -z "$files" ] && exit 0
+
+found=0
+while IFS= read -r f; do
+  [ -z "$f" ] && continue
+  # Skip this hook itself and the gitignore (they contain pattern words by design).
+  case "$f" in
+    .githooks/pre-commit|.gitignore) continue ;;
+  esac
+  # Skip binary files.
+  if git diff --cached -- "$f" | grep -qI .; then :; else continue; fi
+
+  staged=$(git show ":$f" 2>/dev/null || true)
+  [ -z "$staged" ] && continue
+
+  for p in "${patterns[@]}"; do
+    hits=$(printf '%s\n' "$staged" | grep -nEi -e "$p" || true)
+    if [ -n "$hits" ]; then
+      echo "Possible secret in: $f"
+      printf '%s\n' "$hits" | sed 's/^/  /'
+      found=1
+    fi
+  done
+done <<< "$files"
+
+if [ "$found" -ne 0 ]; then
+  echo ""
+  echo "Commit blocked: possible secret(s) above."
+  echo "If false positive, re-run with:  git commit --no-verify"
+  exit 1
+fi
+
+exit 0

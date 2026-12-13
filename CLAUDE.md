@@ -47,6 +47,17 @@ No test runner or linter is configured yet; add per-plugin if a plugin needs one
 
 A plugin runs from `<vault>/.obsidian/plugins/<plugin-id>/` and needs exactly three built files there: `manifest.json`, `main.js`, `styles.css` (if present). `main.js` is the bundler output of `main.ts` — never edited by hand. Each plugin's README documents its own install steps; the root README indexes them.
 
+## Secret scanning (two layers)
+
+1. **Git pre-commit hook** — `.githooks/pre-commit` scans staged content and blocks commits containing likely secrets (private keys, AWS/GitHub/GitLab/Slack/OpenAI/Anthropic/Google tokens, JWTs, `key = "value"` assignments). Enable once per clone:
+   ```bash
+   git config core.hooksPath .githooks
+   ```
+   Bypass a false positive with `git commit --no-verify`.
+2. **Claude Code hook** — `.claude/settings.json` registers a `PreToolUse` (Bash) hook, `.claude/hooks/secret-scan.sh`, that runs the same scan before Claude executes any `git commit`, blocking it if a secret is staged.
+
+Both skip `.gitignore` and the hook files themselves (they contain pattern words by design). Keep literal secret-shaped strings out of tracked docs or the scanners will flag them.
+
 ## Conventions when adding a plugin
 
 - Folder name must equal the `id` in its `manifest.json`.
