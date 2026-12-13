@@ -1,0 +1,28 @@
+# Dependencies
+node_modules/
+
+# Build output (per-plugin bundler emits main.js; commit only on release if desired)
+# main.js
+
+# Secrets / env
+.env
+.env.*
+*.pem
+*.key
+*.p12
+*.pfx
+*.keystore
+id_rsa
+id_ed25519
+secrets.json
+credentials.json
+.npmrc
+
+# OS / editor
+.DS_Store
+Thumbs.db
+*.log
+
+# Obsidian local workspace (if a test vault lives inside a plugin dir)
+.obsidian/workspace.json
+.obsidian/workspace-mobile.json
