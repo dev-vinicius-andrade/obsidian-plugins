@@ -1,4 +1,4 @@
-import { App, Plugin, PluginSettingTab, Setting, Notice, Modal, TextComponent } from "obsidian";
+import { App, Menu, Plugin, PluginSettingTab, Setting, Notice, Modal, TFile } from "obsidian";
 
 interface VaultwardenSettings {
 	serverUrl: string;
@@ -34,6 +34,19 @@ export default class VaultwardenNotesPlugin extends Plugin {
 			name: "Load note from Vaultwarden",
 			callback: () => this.loadNoteFromVaultwarden(),
 		});
+
+		this.registerEvent(
+			this.app.workspace.on("file-menu", (menu: Menu, file) => {
+				if (file instanceof TFile && file.extension === "md") {
+					menu.addItem((item) => {
+						item
+							.setTitle("Save to Vaultwarden")
+							.setIcon("lock")
+							.onClick(() => this.saveNoteToVaultwarden(file));
+					});
+				}
+			}),
+		);
 
 		this.addSettingTab(new VaultwardenSettingTab(this.app, this));
 	}
