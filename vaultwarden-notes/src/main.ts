@@ -87,6 +87,9 @@ export default class VaultwardenNotesPlugin extends Plugin {
 					client_id: this.settings.clientId,
 					client_secret: this.settings.clientSecret,
 					scope: "api",
+					device_type: "10", // desktop, like the official Bitwarden clients
+					device_name: "Obsidian",
+					device_identifier: `obsidian:${this.settings.clientId.slice(-16)}`,
 				}).toString(),
 				throw: false,
 			});
