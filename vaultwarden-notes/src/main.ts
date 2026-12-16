@@ -12,14 +12,16 @@ import {
 
 interface VaultwardenSettings {
 	serverUrl: string;
-	email: string;
-	apiKey: string;
+	userEmail: string;
+	clientId: string;
+	clientSecret: string;
 }
 
 const DEFAULT_SETTINGS: VaultwardenSettings = {
 	serverUrl: "",
-	email: "",
-	apiKey: "",
+	userEmail: "",
+	clientId: "",
+	clientSecret: "",
 };
 
 export default class VaultwardenNotesPlugin extends Plugin {
@@ -70,23 +72,31 @@ export default class VaultwardenNotesPlugin extends Plugin {
 	}
 
 	private async getAccessToken(): Promise<string | null> {
-		if (!this.settings.serverUrl || !this.settings.email || !this.settings.apiKey) {
-			new Notice("Vaultwarden: configure server URL, email, and API key in settings.");
+		if (!this.settings.serverUrl || !this.settings.clientId || !this.settings.clientSecret) {
+			new Notice("Vaultwarden: configure server URL, client ID, and client secret in settings.");
 			return null;
 		}
 
 		try {
-			const tokenResp = await requestUrl({
-				url: `${this.settings.serverUrl}/identity/connect/token`,
-				method: "POST",
-				headers: { "Content-Type": "application/x-www-form-urlencoded" },
-				body: new URLSearchParams({
-					grant_type: "client_credentials",
-					client_id: this.settings.email,
-					client_secret: this.settings.apiKey,
-					scope: "api",
-				}).toString(),
-			});
+			let tokenResp;
+			try {
+				tokenResp = await requestUrl({
+					url: `${this.settings.serverUrl}/identity/connect/token`,
+					method: "POST",
+					contentType: "application/x-www-form-urlencoded",
+					body: new URLSearchParams({
+						grant_type: "client_credentials",
+						client_id: this.settings.clientId,
+						client_secret: this.settings.clientSecret,
+						scope: "api",
+					}).toString(),
+				});
+			} catch (e) {
+				// requestUrl throws on 4xx; surface the server's error body if present
+				const err = e as { status?: number; json?: { error?: string; error_description?: string } };
+				const detail = err?.json?.error_description ?? err?.json?.error;
+				throw new Error(`token ${err?.status ?? "?"}${detail ? `: ${detail}` : ""}`);
+			}
 			if (tokenResp.status < 200 || tokenResp.status >= 300) {
 				throw new Error(`token ${tokenResp.status}`);
 			}
@@ -234,27 +244,42 @@ class VaultwardenSettingTab extends PluginSettingTab {
 			);
 
 		new Setting(containerEl)
-			.setName("Email")
-			.setDesc("Account email for authentication")
+			.setName("Client ID")
+			.setDesc(
+				"OAuth2 client ID from Vaultwarden account settings (the \"user.<your-user-id>\" string, NOT your email)",
+			)
 			.addText((text) =>
 				text
-					.setPlaceholder("you@example.com")
-					.setValue(this.plugin.settings.email)
+					.setPlaceholder("user.809...")
+					.setValue(this.plugin.settings.clientId)
 					.onChange(async (value) => {
-						this.plugin.settings.email = value;
+						this.plugin.settings.clientId = value.trim();
 						await this.plugin.saveSettings();
 					}),
 			);
 
 		new Setting(containerEl)
-			.setName("API Key")
-			.setDesc("Personal API key from Vaultwarden account settings")
+			.setName("Client secret")
+			.setDesc("Secret shown next to the client ID (ends in \"LL\")")
 			.addText((text) =>
 				text
-					.setPlaceholder("xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx")
-					.setValue(this.plugin.settings.apiKey)
+					.setPlaceholder("client secret")
+					.setValue(this.plugin.settings.clientSecret)
 					.onChange(async (value) => {
-						this.plugin.settings.apiKey = value;
+						this.plugin.settings.clientSecret = value.trim();
+						await this.plugin.saveSettings();
+					}),
+			);
+
+		new Setting(containerEl)
+			.setName("Email")
+			.setDesc("Account email (informational only; not used for auth)")
+			.addText((text) =>
+				text
+					.setPlaceholder("you@example.com")
+					.setValue(this.plugin.settings.userEmail)
+					.onChange(async (value) => {
+						this.plugin.settings.userEmail = value;
 						await this.plugin.saveSettings();
 					}),
 			);
