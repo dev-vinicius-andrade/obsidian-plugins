@@ -1,4 +1,14 @@
-import { App, Menu, Plugin, PluginSettingTab, Setting, Notice, Modal, TFile } from "obsidian";
+import {
+	App,
+	Menu,
+	Plugin,
+	PluginSettingTab,
+	Setting,
+	Notice,
+	Modal,
+	TFile,
+	requestUrl,
+} from "obsidian";
 
 interface VaultwardenSettings {
 	serverUrl: string;
@@ -66,14 +76,8 @@ export default class VaultwardenNotesPlugin extends Plugin {
 		}
 
 		try {
-			const resp = await fetch(`${this.settings.serverUrl}/api/accounts/prelogin`, {
-				method: "POST",
-				headers: { "Content-Type": "application/json" },
-				body: JSON.stringify({ email: this.settings.email }),
-			});
-			if (!resp.ok) throw new Error(`prelogin ${resp.status}`);
-
-			const tokenResp = await fetch(`${this.settings.serverUrl}/identity/connect/token`, {
+			const tokenResp = await requestUrl({
+				url: `${this.settings.serverUrl}/identity/connect/token`,
 				method: "POST",
 				headers: { "Content-Type": "application/x-www-form-urlencoded" },
 				body: new URLSearchParams({
@@ -81,11 +85,14 @@ export default class VaultwardenNotesPlugin extends Plugin {
 					client_id: this.settings.email,
 					client_secret: this.settings.apiKey,
 					scope: "api",
-				}),
+				}).toString(),
 			});
-			if (!tokenResp.ok) throw new Error(`token ${tokenResp.status}`);
-			const tokenData = await tokenResp.json();
-			return tokenData.access_token as string;
+			if (tokenResp.status < 200 || tokenResp.status >= 300) {
+				throw new Error(`token ${tokenResp.status}`);
+			}
+			const tokenData = tokenResp.json as { access_token?: string };
+			if (!tokenData.access_token) throw new Error("token response missing access_token");
+			return tokenData.access_token;
 		} catch (e) {
 			new Notice(`Vaultwarden auth failed: ${(e as Error).message}`);
 			return null;
@@ -100,7 +107,8 @@ export default class VaultwardenNotesPlugin extends Plugin {
 		const name = file.basename;
 
 		try {
-			const resp = await fetch(`${this.settings.serverUrl}/api/ciphers`, {
+			const resp = await requestUrl({
+				url: `${this.settings.serverUrl}/api/ciphers`,
 				method: "POST",
 				headers: {
 					"Content-Type": "application/json",
@@ -113,7 +121,9 @@ export default class VaultwardenNotesPlugin extends Plugin {
 					favorite: false,
 				}),
 			});
-			if (!resp.ok) throw new Error(`create cipher ${resp.status}`);
+			if (resp.status < 200 || resp.status >= 300) {
+				throw new Error(`create cipher ${resp.status}`);
+			}
 			new Notice(`Saved "${name}" to Vaultwarden.`);
 		} catch (e) {
 			new Notice(`Vaultwarden save failed: ${(e as Error).message}`);
@@ -163,12 +173,15 @@ class VaultwardenPickerModal extends Modal {
 		contentEl.createEl("h3", { text: "Select a secure note" });
 
 		try {
-			const resp = await fetch(`${this.serverUrl}/api/ciphers?type=2`, {
+			const resp = await requestUrl({
+				url: `${this.serverUrl}/api/ciphers?type=2`,
 				headers: { Authorization: `Bearer ${this.token}` },
 			});
-			if (!resp.ok) throw new Error(`list ciphers ${resp.status}`);
-			const data = await resp.json();
-			const ciphers = (data.data ?? []) as Array<{ id: string; name: string; notes: string }>;
+			if (resp.status < 200 || resp.status >= 300) {
+				throw new Error(`list ciphers ${resp.status}`);
+			}
+			const data = resp.json as { data?: Array<{ id: string; name: string; notes: string }> };
+			const ciphers = data.data ?? [];
 
 			if (ciphers.length === 0) {
 				contentEl.createEl("p", { text: "No secure notes found." });
