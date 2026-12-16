@@ -78,27 +78,22 @@ export default class VaultwardenNotesPlugin extends Plugin {
 		}
 
 		try {
-			let tokenResp;
-			try {
-				tokenResp = await requestUrl({
-					url: `${this.settings.serverUrl}/identity/connect/token`,
-					method: "POST",
-					contentType: "application/x-www-form-urlencoded",
-					body: new URLSearchParams({
-						grant_type: "client_credentials",
-						client_id: this.settings.clientId,
-						client_secret: this.settings.clientSecret,
-						scope: "api",
-					}).toString(),
-				});
-			} catch (e) {
-				// requestUrl throws on 4xx; surface the server's error body if present
-				const err = e as { status?: number; json?: { error?: string; error_description?: string } };
-				const detail = err?.json?.error_description ?? err?.json?.error;
-				throw new Error(`token ${err?.status ?? "?"}${detail ? `: ${detail}` : ""}`);
-			}
+			const tokenResp = await requestUrl({
+				url: `${this.settings.serverUrl}/identity/connect/token`,
+				method: "POST",
+				contentType: "application/x-www-form-urlencoded",
+				body: new URLSearchParams({
+					grant_type: "client_credentials",
+					client_id: this.settings.clientId,
+					client_secret: this.settings.clientSecret,
+					scope: "api",
+				}).toString(),
+				throw: false,
+			});
 			if (tokenResp.status < 200 || tokenResp.status >= 300) {
-				throw new Error(`token ${tokenResp.status}`);
+				// surface the server's raw response so the exact OAuth error is visible
+				const detail = (tokenResp.text || "").slice(0, 300);
+				throw new Error(`token ${tokenResp.status}: ${detail || "<empty body>"}`);
 			}
 			const tokenData = tokenResp.json as { access_token?: string };
 			if (!tokenData.access_token) throw new Error("token response missing access_token");
